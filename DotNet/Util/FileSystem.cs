@@ -372,9 +372,9 @@ public static class FileSystem
     }
 
     // TODO: Sync-over-async. Use "async Task Main" in console apps and drop this wrapper.
-    public static void DeleteFileToRecycleBin(string? path)
+    public static void DeleteFileToRecycleBin(string? path, int maxAttempts = 3)
     {
-        DeleteFileToRecycleBinAsync(path, CancellationToken.None).Wait();
+        DeleteFileToRecycleBinAsync(path, CancellationToken.None, maxAttempts).Wait();
     }
 
     // TODO: Sync-over-async. Use "async Task Main" in console apps and drop this wrapper.
@@ -385,7 +385,8 @@ public static class FileSystem
 
     public static async Task DeleteFileToRecycleBinAsync(
         string? path,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int maxAttempts = 3)
     {
         if (path!.IsEmpty())
         {
@@ -417,7 +418,8 @@ public static class FileSystem
                         cancellationToken)
                     .ConfigureAwait(false),
                 $"Deleting file to recycle bin: {path}",
-                cancellationToken)
+                cancellationToken,
+                maxAttempts)
             .ConfigureAwait(false);
     }
 
