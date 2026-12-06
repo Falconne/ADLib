@@ -49,7 +49,7 @@ public static class ClipboardHelper
         while (!cancellationToken.IsCancellationRequested)
         {
             var (sourceUrl, clipText, rawHtml) =
-                await GetCurrentTextContent(cancellationToken);
+                await GetCurrentTextContentForMonitoring(cancellationToken);
 
             if (clipText != null && clipText != oldClipText)
             {
@@ -80,6 +80,12 @@ public static class ClipboardHelper
         }
     }
 
+    public static Task<(string? sourceUrl, string? clipText, string? rawHtml)> GetCurrentTextContentForMonitoring(
+        CancellationToken cancellationToken = default)
+    {
+        return RetryClipboardOperationAsync(GetCurrentTextContentUnsafe, cancellationToken, pauseOnFailure: true);
+    }
+
     public static Task<BitmapSource?> GetCurrentImageContent(
         CancellationToken cancellationToken = default)
     {
@@ -102,28 +108,45 @@ public static class ClipboardHelper
 
     private static async Task<T> RetryClipboardOperationAsync<T>(
         Func<CancellationToken, Task<T>> operation,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool pauseOnFailure = false)
     {
-        var tries = 0;
-        while (++tries < 10)
+        while (true)
         {
-            if (tries > 1)
+            Exception? lastError = null;
+            var tries = 0;
+            while (++tries < 10)
             {
-                GenLog.Debug($"Retrying clipboard operation, attempt {tries}...");
+                if (tries > 1)
+                {
+                    GenLog.Debug($"Retrying clipboard operation, attempt {tries}...");
+                }
+
+                try
+                {
+                    return await operation(cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception e)
+                {
+                    lastError = e;
+                    GenLog.Debug($"Ignoring clipboard error: {e.Message}");
+                    await Task.Delay(200, cancellationToken);
+                }
             }
 
-            try
+            if (!pauseOnFailure)
             {
-                return await operation(cancellationToken);
+                throw new Exception("Failed to get clipboard content after multiple attempts.", lastError);
             }
-            catch (Exception e)
-            {
-                GenLog.Debug($"Ignoring clipboard error: {e.Message}");
-                await Task.Delay(200, cancellationToken);
-            }
+
+            GenLog.Warning(lastError!, "Failed to get clipboard content after multiple attempts; pausing clipboard checks for 30 minutes");
+            await Task.Delay(TimeSpan.FromMinutes(30), cancellationToken);
+            GenLog.Info("Resuming clipboard checks");
         }
-
-        throw new Exception("Failed to get clipboard content after multiple attempts.");
     }
 
     private static async Task<(string? sourceUrl, string? clipText, string? rawHtml)>
